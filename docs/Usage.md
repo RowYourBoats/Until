@@ -140,6 +140,18 @@ When the field is empty, the placeholder shows the first incomplete todo as a fa
 | Double-tap **Space** | Lock/unlock fold state |
 | Hold **Shift** | Peek — temporarily show next actions |
 | Double-tap **Shift** | Lock/unlock next actions display |
+| **B** | Open/close the Horizon board (desktop, window ≥ 1024px wide) |
+| **Esc** | Close the Horizon board |
+
+## Horizon board (desktop)
+
+Press **B** on a desktop-width window to see every horizon side by side: Over The Horizon · Short Horizon · Horizon · Long Horizon · Watching, plus Archive from the board header. The cards are the list's own cards: expand, tick or add todos, star, set next actions, mark complete, edit (the form opens above the board), delete. Every change saves and syncs exactly as it does in the list. **Full screen** in the board header hides the browser chrome. Tag filters set in the list apply to the board.
+
+**Browser full screen (F11)** opens the board too, and leaving full screen closes it if F11 is what opened it. A board opened with **B** stays open. This never fires on touch devices or the installed app.
+
+**On the phone**, swipe left on the horizon list to open the board as a swipe pager, one column per screen, starting on Short Horizon. Swipe sideways to move between columns, or tap the dots under the header. Swipe right on the first column, or tap **Close**, to go back to the list. The New/Edit form opens as a full-screen sheet.
+
+On the PC (`NEXT_PUBLIC_UNTIL_PC=1`), an expanded card has a **Folder** button that opens the project's folder under `projects/` in Explorer (via `POST /api/open-folder`, which works out the path from the server's own `events.json`). It doesn't appear on the MacBook, the phone or Vercel.
 
 ## Themes
 

@@ -8,8 +8,10 @@ const fitTextarea = (el: HTMLTextAreaElement | null) => {
   el.style.height = el.scrollHeight + 'px';
 };
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Minus, X, Globe, Calendar, Edit2, ExternalLink, Link2 } from "lucide-react";
+import { Plus, Minus, X, Globe, Calendar, Edit2, ExternalLink, Link2, Folder } from "lucide-react";
 import styles from "./EventList.module.css";
+import HorizonBoard, { BOARD_MIN_WIDTH } from "./HorizonBoard";
+import boardStyles from "./HorizonBoard.module.css";
 import { loadLocal, saveLocal, LS_KEYS } from "@/lib/localStore";
 import { useDriveSync } from "@/lib/useDriveSync";
 import type { AllDatasets, Persist } from "@/lib/driveSync";
@@ -21,6 +23,8 @@ const TODAY = new Date();
 TODAY.setHours(0, 0, 0, 0);
 
 const isPersonal = !process.env.NEXT_PUBLIC_VERCEL_ENV;
+// The PC holds the projects/ folders; only it can open one.
+const isPC = process.env.NEXT_PUBLIC_UNTIL_PC === '1';
 
 type TagType =
   | "grants" | "residencies" | "fellowship" | "competitions" | "exhibitions" | "conference"
@@ -332,6 +336,12 @@ export default function EventList() {
   // Minimize state — Horizon (15–45 days) stays open by default; fold is opt-in
   const [minimized, setMinimized] = useState(false);
   const [showNextActions, setShowNextActions] = useState(false);
+  // Desktop full-screen Horizon board (B to toggle). Overlays the list; off = list unchanged.
+  const [boardMode, setBoardMode] = useState(false);
+  const [showBoardArchive, setShowBoardArchive] = useState(false);
+  // Phone: which column the swipe pager opens on.
+  const [boardStartKey, setBoardStartKey] = useState<string | undefined>(undefined);
+  const listSwipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const minimizedLockedRef = React.useRef(false);
   const nextActionsLockedRef = React.useRef(false);
   const shiftTapRef = React.useRef<number>(0);
@@ -480,6 +490,90 @@ export default function EventList() {
       window.removeEventListener('keyup', handleKeyUp);
     };
   }, []);
+
+  // B toggles the board (desktop widths only, never while typing).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== 'b' && e.key !== 'B') return;
+      if (document.activeElement !== document.body) return;
+      if (window.innerWidth < BOARD_MIN_WIDTH) return;
+      setBoardStartKey(undefined);
+      setBoardMode(v => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Browser full screen (F11) opens the board; leaving it closes the board, but only
+  // if full screen is what opened it (a board opened with B stays open). Pages can't
+  // see F11 directly, so detect a viewport that fills the whole screen.
+  const boardModeRef = useRef(false);
+  useEffect(() => { boardModeRef.current = boardMode; }, [boardMode]);
+  useEffect(() => {
+    let wasFull = false;
+    let autoOpened = false;
+    const check = () => {
+      // Touch devices / installed apps fill the screen by default — never auto-open there.
+      const touchOnly = window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(display-mode: standalone)').matches;
+      const isFull = !touchOnly
+        && window.innerWidth >= BOARD_MIN_WIDTH
+        && window.innerHeight >= window.screen.height - 1
+        && window.innerWidth >= window.screen.width - 1;
+      if (isFull && !wasFull && !boardModeRef.current) {
+        autoOpened = true;
+        setBoardMode(true);
+      } else if (!isFull && wasFull && autoOpened) {
+        autoOpened = false;
+        setBoardMode(false);
+      }
+      if (!isFull) autoOpened = false;
+      wasFull = isFull;
+    };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
+  const closeBoard = useCallback(() => setBoardMode(false), []);
+
+  // Phone: a deliberate left swipe on the horizon list opens the swipe board on
+  // Short Horizon. Taps, vertical scrolls and diagonal drags are ignored.
+  const onListTouchStart = (e: React.TouchEvent) => {
+    if (window.innerWidth >= BOARD_MIN_WIDTH || isAdding || editingId) { listSwipeRef.current = null; return; }
+    const target = e.target as HTMLElement;
+    if (target.closest('input, textarea, select')) { listSwipeRef.current = null; return; }
+    const t = e.touches[0];
+    listSwipeRef.current = { x: t.clientX, y: t.clientY, t: Date.now() };
+  };
+  const onListTouchEnd = (e: React.TouchEvent) => {
+    const start = listSwipeRef.current;
+    listSwipeRef.current = null;
+    if (!start || e.changedTouches.length === 0) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (dx < -70 && Math.abs(dy) < Math.abs(dx) * 0.5 && Date.now() - start.t < 800) {
+      setBoardStartKey('short');
+      setBoardMode(true);
+    }
+  };
+
+  const openEventFolder = async (eventId: string) => {
+    try {
+      const res = await fetch('/api/open-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: eventId }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Could not open the folder');
+      }
+    } catch {
+      alert('Could not reach the server to open the folder');
+    }
+  };
 
   useEffect(() => {
     if (mounted) {
@@ -1829,6 +1923,8 @@ export default function EventList() {
         )}
       </AnimatePresence>
 
+      {/* In board mode the form is lifted above the board; otherwise the wrapper is display: contents. */}
+      <div className={boardMode && (isAdding || editingId) ? boardStyles.editLayer : boardStyles.editLayerEmpty}>
       <AnimatePresence>
         {(isAdding || editingId) && (
           <motion.form
@@ -1937,6 +2033,7 @@ export default function EventList() {
           </motion.form>
         )}
       </AnimatePresence>
+      </div>
 
       {/* Pomodoro Section */}
       <div className={styles.pomodoroSection}>
@@ -2510,7 +2607,7 @@ export default function EventList() {
         </button>
       </div>
 
-      <div className={styles.list}>
+      <div className={styles.list} onTouchStart={onListTouchStart} onTouchEnd={onListTouchEnd}>
         {currentTab === 'ongoing' && (
           <>
             {renderSection("Over The Horizon", groupedEvents.overTheHorizon, expandedIds, toggleExpand, startEdit, toggleTodoCompletion, handleStatusChange, handleNextActionChange, handleDelete, handleStarToggle, showNextActions, handleConfirmDates, handlePromoteTodo, isTodoPromotedTodayEffective, handleQuickAddTodo)}
@@ -2602,6 +2699,38 @@ export default function EventList() {
           </button>
         )}
       </div>
+
+      {boardMode && (() => {
+        const column = (key: string, title: string, items: EventItem[]) => ({
+          key,
+          title,
+          count: items.length,
+          content: renderSection(title, items, expandedIds, toggleExpand, startEdit, toggleTodoCompletion, handleStatusChange, handleNextActionChange, handleDelete, handleStarToggle, showNextActions, handleConfirmDates, handlePromoteTodo, isTodoPromotedTodayEffective, handleQuickAddTodo,
+            { hideTitle: true, onOpenFolder: isPC ? openEventFolder : undefined }),
+        });
+        const columns = [
+          column('oth', 'Over The Horizon', groupedEvents.overTheHorizon),
+          column('short', 'Short Horizon', groupedEvents.thisWeek),
+          column('horizon', 'Horizon', groupedEvents.later),
+          column('long', 'Long Horizon', groupedEvents.longHorizon),
+          column('watching', 'Watching', groupedEvents.watching),
+          ...(showBoardArchive ? [column('archive', 'Archive', groupedEvents.archived)] : []),
+        ];
+        return (
+          <HorizonBoard
+            dateLabel={TODAY.toLocaleDateString("en-US", { weekday: 'long', month: 'long', day: 'numeric' })}
+            columns={columns}
+            themeLabel={theme === 'light' ? 'Night' : 'Day'}
+            onToggleTheme={toggleTheme}
+            onNew={() => { setEditingId(null); setIsAdding(true); }}
+            archiveShown={showBoardArchive}
+            onToggleArchive={() => setShowBoardArchive(v => !v)}
+            onClose={closeBoard}
+            escBlocked={isAdding || !!editingId}
+            initialColumnKey={boardStartKey}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -2621,12 +2750,13 @@ function renderSection(
   onConfirmDates: (eventId: string) => void = () => {},
   onPromoteTodo: (eventId: string, todo: TodoItem) => void = () => {},
   isTodoPromoted: (todoId: string) => boolean = () => false,
-  onQuickAddTodo: (eventId: string, text: string) => void = () => {}
+  onQuickAddTodo: (eventId: string, text: string) => void = () => {},
+  opts: { hideTitle?: boolean; onOpenFolder?: (eventId: string) => void } = {}
 ) {
   if (items.length === 0) return null;
   return (
     <div className={styles.section}>
-      {title && <h3 className={`${styles.sectionTitle} ${title === "Over The Horizon" ? styles.sectionTitleBlue : ""}`}>{title}</h3>}
+      {title && !opts.hideTitle && <h3 className={`${styles.sectionTitle} ${title === "Over The Horizon" ? styles.sectionTitleBlue : ""}`}>{title}</h3>}
       {items.map((event) => {
         const { daysText, weekday } = getDaysData(event.dueDate);
         const isArchived = (event.status || 'active') !== 'active';
@@ -2761,6 +2891,9 @@ function renderSection(
                     <div className={styles.archiveActions}>
                       <button className={styles.editBtn} onClick={(e) => onEdit(e, event)}><Edit2 size={16} /> Edit</button>
                       <button className={styles.editBtn} onClick={() => onStarToggle(event.id)}>{event.starred ? '★ Unstar' : '☆ Star'}</button>
+                      {opts.onOpenFolder && (
+                        <button className={styles.editBtn} onClick={(e) => { e.stopPropagation(); opts.onOpenFolder!(event.id); }}><Folder size={16} /> Folder</button>
+                      )}
                       {!isArchived && rec && isProvisional && (
                         <button onClick={() => onConfirmDates(event.id)} className={styles.completeBtn}>Confirm dates</button>
                       )}

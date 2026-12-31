@@ -54,6 +54,25 @@ function getFolderName(event: any) {
 }
 
 /**
+ * The folder an event mirrors to, or null if none exists on disk. Checks the
+ * status dir first, then the other archive dirs (status may have changed
+ * without a reconcile yet). Always resolves inside projectsRoot.
+ */
+export async function findEventFolder(event: any): Promise<string | null> {
+  if (!event?.name || !event?.dueDate) return null;
+  const folderName = getFolderName(event);
+  const dirs = [statusDir(event.status), projectsRoot, path.join(projectsRoot, "_complete"), path.join(projectsRoot, "_incomplete")];
+  for (const dir of Array.from(new Set(dirs))) {
+    const candidate = path.join(dir, folderName);
+    if (!candidate.startsWith(projectsRoot + path.sep)) continue;
+    try {
+      if ((await fs.stat(candidate)).isDirectory()) return candidate;
+    } catch {}
+  }
+  return null;
+}
+
+/**
  * Diff old vs new event arrays (both may contain soft-delete tombstones) and move
  * folders to match: create for new/restored events, rename on status/date/name
  * change, move to _trash when an event becomes newly tombstoned. Folder errors are
