@@ -184,6 +184,12 @@ The distinction between *completed* and *incomplete* matters: completed means yo
 
 ---
 
+## Horizon board
+
+On a desktop, **B** opens a full-screen board with every horizon in its own column, so the whole timeline is visible at once instead of folded. The board is another view of the same list rather than a separate page: it shows the same cards with the same actions, so nothing works differently there. On the phone, swiping left on the list opens it as a pager instead, one column per screen. On the PC, each card can open its project folder. The list view underneath doesn't change. See [Usage](./Usage.md#horizon-board-desktop).
+
+---
+
 ## Themes
 
 Toggle **Day** / **Night** in the header. CSS variables drive a full light/dark palette across every surface. The mobile browser chrome (theme-color) follows the active theme.
